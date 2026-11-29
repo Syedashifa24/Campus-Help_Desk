@@ -34,7 +34,7 @@ def get_db_connection():
 
     return mysql.connector.connect(
         host="localhost",
-        user="root",
+        user="campus_app",
         password=DB_PASSWORD,
         database="campus_help_desk"
     )
@@ -716,6 +716,13 @@ def update_complaint_status(admin_id, complaint_id):
             WHERE complaint_id = %s
             """,
             (new_status, complaint_id)
+        )
+        cursor.execute(
+            """
+            INSERT INTO updates (complaint_id, status, remarks)
+            VALUES (%s, %s, %s)
+            """,
+            (complaint_id, new_status, "Status updated by admin")
         )
 
         connection.commit()
