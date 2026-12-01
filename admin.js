@@ -73,3 +73,17 @@ displayAdminComplaints();
 function logout() {
     window.location.href = "login.html";
 }
+document.getElementById("searchComplaint").addEventListener("input", function() {
+    const searchValue = this.value.toLowerCase();
+
+    const filteredComplaints = complaints.filter(function(complaint) {
+        return (
+            String(complaint.id).includes(searchValue) ||
+            complaint.name.toLowerCase().includes(searchValue) ||
+            complaint.category.toLowerCase().includes(searchValue) ||
+            complaint.status.toLowerCase().includes(searchValue)
+        );
+    });
+
+    displayAdminComplaints(filteredComplaints);
+});
