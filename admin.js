@@ -11,7 +11,7 @@ function displayAdminComplaints(list = complaints)  {
 
     container.innerHTML = "";
 
-    complaints.forEach(function(complaint) {
+    list.forEach(function(complaint)  {
         const item = document.createElement("div");
 
         const title = document.createElement("h3");
