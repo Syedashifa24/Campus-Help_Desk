@@ -1,7 +1,7 @@
 
 let complaints = JSON.parse(localStorage.getItem("complaints")) || [];
 
-function displayAdminComplaints() {
+function displayAdminComplaints(list = complaints)  {
     const container = document.getElementById("adminComplaints");
 
     if (complaints.length === 0) {
