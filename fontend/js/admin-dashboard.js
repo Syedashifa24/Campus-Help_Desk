@@ -47,6 +47,41 @@ document.addEventListener("DOMContentLoaded", function () {
 
 
     // =====================================
+    // COMPLAINT IMAGE URL
+    // =====================================
+
+    function complaintImageCell(imagePath) {
+
+        if (!imagePath || !String(imagePath).trim()) {
+            return '<span class="no-image">No Image</span>';
+        }
+
+        let path = String(imagePath).trim().replace(/\\/g, "/");
+
+        path = path.replace(/^\/+/, "");
+
+        const imageUrl = /^https?:\/\//i.test(path)
+            ? path
+            : `${API_URL}/${path}`;
+
+        return `
+            <img
+                src="${safe(imageUrl)}"
+                alt="Complaint attachment"
+                style="
+                    width:75px;
+                    height:60px;
+                    object-fit:cover;
+                    border-radius:6px;
+                    border:1px solid #ddd;
+                "
+                onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<span class=&quot;no-image&quot;>Image unavailable</span>');"
+            >
+        `;
+    }
+
+
+    // =====================================
     // FORMAT DATE
     // =====================================
 
@@ -191,7 +226,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="8">
+                    <td colspan="9">
                         No matching complaints found.
                     </td>
                 </tr>
@@ -222,6 +257,10 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 <td>
                     ${safe(complaint.title)}
+                </td>
+
+                <td>
+                    ${complaintImageCell(complaint.image_path)}
                 </td>
 
                 <td>
@@ -361,7 +400,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="8">Loading complaints...</td>
+                    <td colspan="9">Loading complaints...</td>
                 </tr>
             `;
 
@@ -393,7 +432,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
             tableBody.innerHTML = `
                 <tr>
-                    <td colspan="8">
+                    <td colspan="9">
                         Error: ${safe(error.message)}
                     </td>
                 </tr>

@@ -1,3 +1,4 @@
+
 document.addEventListener("DOMContentLoaded", function () {
 
     const complaintForm = document.getElementById("complaintForm");
@@ -18,9 +19,17 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
-        if (attachment && !attachment.type.startsWith("image/")) {
-            alert("Please upload a valid image file.");
-            return;
+        if (attachment) {
+
+            if (!attachment.type.startsWith("image/")) {
+                alert("Please upload a valid image file.");
+                return;
+            }
+
+            if (attachment.size > 5 * 1024 * 1024) {
+                alert("Image must be smaller than 5 MB.");
+                return;
+            }
         }
 
         const user_id = localStorage.getItem("user_id");
@@ -31,34 +40,65 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
+        const formData = new FormData();
+
+        formData.append("user_id", user_id);
+        formData.append("title", title);
+        formData.append("category", category);
+        formData.append("priority", priority);
+        formData.append("location", location);
+        formData.append("description", description);
+
+        if (attachment) {
+            formData.append("attachment", attachment);
+        }
+
+        const submitButton = complaintForm.querySelector(
+            'button[type="submit"]'
+        );
+
+        submitButton.disabled = true;
+        submitButton.textContent = "Submitting...";
+
         try {
-            const response = await fetch("http://127.0.0.1:5000/complaints", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    user_id: user_id,
-                    title: title,
-                    category: category,
-                    priority: priority,
-                    location: location,
-                    description: description
-                })
-            });
+
+            const response = await fetch(
+                "http://127.0.0.1:5000/complaints",
+                {
+                    method: "POST",
+                    body: formData
+                }
+            );
 
             const data = await response.json();
 
             if (response.ok) {
-                alert(data.message);
+
+                alert(data.message || "Complaint submitted successfully!");
+
                 complaintForm.reset();
+
+                window.location.href = "my-complaints.html";
+
             } else {
+
                 alert(data.message || "Unable to submit complaint.");
+
             }
 
         } catch (error) {
-            alert("Cannot connect to the backend. Please check whether Flask is running.");
+
+            alert(
+                "Cannot connect to the backend. Please check whether Flask is running."
+            );
+
             console.error(error);
+
+        } finally {
+
+            submitButton.disabled = false;
+            submitButton.textContent = "Submit Complaint →";
+
         }
 
     });

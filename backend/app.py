@@ -8,21 +8,25 @@ DB_PASSWORD=os.getenv("DB_PASSWORD")
 DB_NAME=os.getenv("DB_NAME")
 import mysql.connector
 from pathlib import Path
+
 from dotenv import load_dotenv
+from flask import Flask, request, jsonify, send_from_directory
+from flask_cors import CORS
+from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.utils import secure_filename
+
+
+# --------------------------------------------------
+# ENVIRONMENT CONFIGURATION
+# --------------------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(dotenv_path=BASE_DIR / ".env", override=True)
 
 DB_PASSWORD = os.getenv("DB_PASSWORD")
 
-from flask import Flask, request, jsonify
-from flask_cors import CORS
-import mysql.connector
-from werkzeug.security import generate_password_hash, check_password_hash
-
 app = Flask(__name__)
 
-# CORS Configuration
 CORS(app, resources={
     r"/*": {
         "origins": ["http://127.0.0.1:5500"]
@@ -44,6 +48,7 @@ def get_db_connection():
         password=DB_PASSWORD,
         database=DB_NAME
     )
+
 
 def close_db(cursor, connection):
     if cursor:
@@ -67,6 +72,21 @@ def close_db(cursor, connection):
 @app.route("/")
 def home():
     return "Campus Help Desk Backend is Running!"
+
+
+# --------------------------------------------------
+# SERVE COMPLAINT IMAGES
+# --------------------------------------------------
+
+@app.route("/uploads/<path:filename>", methods=["GET"])
+def serve_complaint_image(filename):
+
+    upload_folder = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "uploads"
+    )
+
+    return send_from_directory(upload_folder, filename)
 
 
 # --------------------------------------------------
@@ -230,29 +250,55 @@ def login():
 @app.route("/complaints", methods=["POST"])
 def add_complaint():
 
-    data = request.get_json(silent=True) or {}
+    data = request.form
 
-    user_id = data.get("user_id")
+    user_id = data.get("user_id", "").strip()
     title = data.get("title", "").strip()
     category = data.get("category", "").strip()
     priority = data.get("priority", "").strip()
     location = data.get("location", "").strip()
     description = data.get("description", "").strip()
+    attachment = request.files.get("attachment")
 
-    if not all([
-        user_id,
-        title,
-        category,
-        priority,
-        location,
-        description
-    ]):
+    if not all([user_id, title, category, priority, location, description]):
         return jsonify({
             "message": "Please fill in all required fields."
         }), 400
 
+    allowed_extensions = {"png", "jpg", "jpeg", "gif", "webp"}
+
+    filename = None
+    extension = None
+
+    if attachment and attachment.filename:
+
+        filename = secure_filename(attachment.filename)
+
+        if not filename or "." not in filename:
+            return jsonify({
+                "message": "Please upload a valid image file."
+            }), 400
+
+        extension = filename.rsplit(".", 1)[1].lower()
+
+        if extension not in allowed_extensions:
+            return jsonify({
+                "message": "Only PNG, JPG, JPEG, GIF, and WEBP images are allowed."
+            }), 400
+
+        # Maximum image size: 5 MB
+        attachment.seek(0, os.SEEK_END)
+        file_size = attachment.tell()
+        attachment.seek(0)
+
+        if file_size > 5 * 1024 * 1024:
+            return jsonify({
+                "message": "Image must be smaller than 5 MB."
+            }), 400
+
     connection = None
     cursor = None
+    saved_image_path = None
 
     try:
         connection = get_db_connection()
@@ -261,8 +307,8 @@ def add_complaint():
         sql = """
             INSERT INTO complaints
             (user_id, title, category, priority,
-             location, description, status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+             location, description, status, image_path)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """
 
         values = (
@@ -272,12 +318,42 @@ def add_complaint():
             priority,
             location,
             description,
-            "Pending"
+            "Pending",
+            None
         )
 
         cursor.execute(sql, values)
 
         complaint_id = cursor.lastrowid
+
+        if attachment and attachment.filename:
+
+            unique_filename = f"complaint_{complaint_id}.{extension}"
+
+            upload_folder = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)),
+                "uploads"
+            )
+
+            os.makedirs(upload_folder, exist_ok=True)
+
+            saved_image_path = os.path.join(
+                upload_folder,
+                unique_filename
+            )
+
+            attachment.save(saved_image_path)
+
+            relative_image_path = f"uploads/{unique_filename}"
+
+            cursor.execute(
+                """
+                UPDATE complaints
+                SET image_path = %s
+                WHERE complaint_id = %s
+                """,
+                (relative_image_path, complaint_id)
+            )
 
         connection.commit()
 
@@ -286,14 +362,22 @@ def add_complaint():
             "complaint_id": complaint_id
         }), 201
 
-    except mysql.connector.Error as err:
+    except Exception as err:
 
         if connection:
             connection.rollback()
 
+        if saved_image_path and os.path.exists(saved_image_path):
+            try:
+                os.remove(saved_image_path)
+            except OSError:
+                pass
+
+        print("Complaint submission error:", err)
+
         return jsonify({
-            "message": str(err)
-        }), 400
+            "message": "Unable to submit complaint. Please try again."
+        }), 500
 
     finally:
         close_db(cursor, connection)
@@ -329,7 +413,6 @@ def get_my_complaints(user_id):
         """
 
         cursor.execute(sql, (user_id,))
-
         complaints = cursor.fetchall()
 
         return jsonify(complaints), 200
@@ -376,7 +459,6 @@ def get_complaint_details(complaint_id, user_id):
         """
 
         cursor.execute(sql, (complaint_id, user_id))
-
         complaint = cursor.fetchone()
 
         if complaint:
@@ -439,7 +521,6 @@ def get_dashboard(user_id):
         """
 
         cursor.execute(sql, (user_id,))
-
         result = cursor.fetchone()
 
         return jsonify(result), 200
@@ -481,7 +562,6 @@ def get_recent_complaints(user_id):
         """
 
         cursor.execute(sql, (user_id,))
-
         complaints = cursor.fetchall()
 
         return jsonify(complaints), 200
@@ -514,7 +594,6 @@ def admin_dashboard(admin_id):
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
-        # Check admin role
         cursor.execute(
             """
             SELECT role
@@ -560,7 +639,6 @@ def admin_dashboard(admin_id):
         """
 
         cursor.execute(sql)
-
         result = cursor.fetchone()
 
         return jsonify(result), 200
@@ -588,7 +666,6 @@ def admin_get_all_complaints(admin_id):
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
-        # Check admin role
         cursor.execute(
             """
             SELECT role
@@ -616,6 +693,7 @@ def admin_get_all_complaints(admin_id):
                 c.location,
                 c.description,
                 c.status,
+                c.image_path,
                 c.created_at
 
             FROM complaints c
@@ -627,12 +705,14 @@ def admin_get_all_complaints(admin_id):
         """
 
         cursor.execute(sql)
-
         complaints = cursor.fetchall()
 
         return jsonify(complaints), 200
 
     except mysql.connector.Error as err:
+
+        print("Admin complaints error:", err)
+
         return jsonify({
             "message": str(err)
         }), 500
@@ -680,7 +760,6 @@ def update_complaint_status(admin_id, complaint_id):
         connection = get_db_connection()
         cursor = connection.cursor(dictionary=True)
 
-        # Check admin role
         cursor.execute(
             """
             SELECT role
@@ -697,7 +776,6 @@ def update_complaint_status(admin_id, complaint_id):
                 "message": "Unauthorized access"
             }), 403
 
-        # Check complaint existence
         cursor.execute(
             """
             SELECT complaint_id
@@ -714,7 +792,6 @@ def update_complaint_status(admin_id, complaint_id):
                 "message": "Complaint not found."
             }), 404
 
-        # Update complaint status
         cursor.execute(
             """
             UPDATE complaints
